@@ -25,7 +25,8 @@
 
 use auth_outage\local\controllers\infopage;
 
-require_once(__DIR__.'/../../config.php');
+// phpcs:ignore moodle.Files.RequireLogin.Missing
+require_once(__DIR__ . '/../../config.php');
 
 $info = new infopage();
 $info->output();

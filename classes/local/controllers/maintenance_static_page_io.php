@@ -14,15 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * maintenance_static_page_io class.
- *
- * @package    auth_outage
- * @author     Daniel Thee Roperto <daniel.roperto@catalyst-au.net>
- * @copyright  2016 Catalyst IT
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace auth_outage\local\controllers;
 
 use auth_outage\local\outagelib;
@@ -30,8 +21,6 @@ use coding_exception;
 use finfo;
 use invalid_parameter_exception;
 use moodle_url;
-
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * maintenance_static_page_io class.
@@ -42,13 +31,18 @@ defined('MOODLE_INTERNAL') || die();
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class maintenance_static_page_io {
+    /** Minimum lifetime in seconds (30 days) for a fetched file to be kept in the shared cache. */
+    const MIN_CACHE_LIFETIME = 30 * DAYSECS;
+
     /**
      * Checks if the given string starts with "http://" or "https://".
-     * @param $url
+     * Also checks for "//" at the start of image, which setting_file_url still uses.
+     *
+     * @param string $url url string for check
      * @return bool
      */
     public static function is_url($url) {
-        return (bool)preg_match('#^http(s)?://#', $url);
+        return ((bool) preg_match('#^http(s)?://#', $url) || (bool) preg_match('#^//#', $url));
     }
 
     /**
@@ -70,7 +64,7 @@ class maintenance_static_page_io {
         }
 
         if ($result['contents'] === false) {
-            debugging('Cannot fetch: '.$file);
+            debugging('Cannot fetch: ' . $file);
             $result = ['contents' => '', 'mime' => 'unknown'];
         }
         return $result;
@@ -79,7 +73,19 @@ class maintenance_static_page_io {
     /** @var bool */
     protected $preview = false;
 
+    /** @var callable|null Called with the URL before each local file is fetched. */
+    protected $progresscallback = null;
+
     /**
+     * Sets a callback invoked with the URL before each local file is fetched.
+     * @param callable|null $callback
+     */
+    public function set_progress_callback($callback) {
+        $this->progresscallback = $callback;
+    }
+
+    /**
+     * Sets preview
      * @param boolean $preview
      */
     public function set_preview($preview) {
@@ -93,9 +99,9 @@ class maintenance_static_page_io {
     public function get_template_file() {
         global $CFG;
         if ($this->preview) {
-            return $this->get_resources_folder().'/climaintenance.html';
+            return $this->get_resources_folder() . '/climaintenance.html';
         } else {
-            return $CFG->dataroot.'/climaintenance.template.html';
+            return $CFG->dataroot . '/climaintenance.template.html';
         }
     }
 
@@ -110,10 +116,10 @@ class maintenance_static_page_io {
         global $CFG;
 
         // If you change the path, also change file auth/outage/bootstrap.php as it does not use this reference.
-        $dir = $CFG->dataroot.'/auth_outage/climaintenance';
+        $dir = $CFG->dataroot . '/auth_outage/climaintenance';
 
         if ($this->preview) {
-            $dir = $dir.'/preview';
+            $dir = $dir . '/preview';
         }
         return $dir;
     }
@@ -163,18 +169,18 @@ class maintenance_static_page_io {
         $dir = realpath($dir);
         $safedir = $this->get_resources_folder();
         if (substr($dir, 0, strlen($safedir)) !== $safedir) {
-            throw new invalid_parameter_exception('Unsafe to delete: '.$dir);
+            throw new invalid_parameter_exception('Unsafe to delete: ' . $dir);
         }
 
         if (!is_dir($dir)) {
-            throw new coding_exception('Not a directory: '.$dir);
+            throw new coding_exception('Not a directory: ' . $dir);
         }
         $files = scandir($dir);
         foreach ($files as $file) {
             if (($file == '.') || ($file == '..')) {
                 continue;
             }
-            $file = $dir.'/'.$file;
+            $file = $dir . '/' . $file;
             if (is_file($file)) {
                 unlink($file);
                 continue;
@@ -183,7 +189,7 @@ class maintenance_static_page_io {
                 $this->delete_directory_recursively($file);
                 continue;
             }
-            throw new coding_exception('Not a file or directory: '.$file);
+            throw new coding_exception('Not a file or directory: ' . $file);
         }
         rmdir($dir);
     }
@@ -213,13 +219,13 @@ class maintenance_static_page_io {
     /**
      * Saves the content of the URL into a file, returning the local filename.
      * @param string $url Input URL.
-     * @return string|null Output filename or null if skipped.
+     * @return array|null Output an array with the filename and url or null if skipped.
      */
     public function save_url_file($url) {
         global $CFG;
 
         if (!self::is_url($url)) {
-            debugging('Found a relative url ('.$url.') -- is it using moodle_url()?');
+            debugging('Found a relative url (' . $url . ') -- is it using moodle_url()?');
             return null; // Leave hardcoded URLs as it is.
         }
 
@@ -227,22 +233,85 @@ class maintenance_static_page_io {
             return null; // External URL, leave it.
         }
 
+        if ($this->progresscallback) {
+            ($this->progresscallback)($url);
+        }
+
+        $data = $this->fetch_cached($url);
+
+        $mime = trim(base64_encode($data['mime']), '=');
+        $name = sha1($data['contents']) . '.' . $mime;
+        $filepath = $this->get_resources_folder() . '/' . $name;
+        file_put_contents($filepath, $data['contents']);
+
+        if ($this->preview) {
+            $name = 'preview/' . $name;
+        }
+
+        return ['file' => $filepath, 'url' => $name];
+    }
+
+    /**
+     * Fetches the URL, reusing a copy from the shared cache directory when one is still valid.
+     *
+     * Only responses that are immutable or valid for at least 30 days are cached, so a page prepared
+     * well ahead of an outage never contains files that have since changed. A normal cache purge clears them.
+     *
+     * @param string $url Moodle URL to fetch.
+     * @return array Array with contents and mime.
+     */
+    private function fetch_cached($url) {
+        global $CFG;
+
+        $cachefile = $CFG->cachedir . '/auth_outage/' . sha1($url);
+        if (is_file($cachefile) && filemtime($cachefile) > time()) {
+            // First line is the mime type, the rest is the file contents.
+            $stored = (string) file_get_contents($cachefile);
+            $eol = strpos($stored, "\n");
+            if ($eol !== false) {
+                return ['mime' => substr($stored, 0, $eol), 'contents' => substr($stored, $eol + 1)];
+            }
+        }
+
         // PHPUnit does not expose a web interface to fetch, point to local file instead.
         if (PHPUNIT_TEST) {
             $url = str_replace($CFG->wwwroot, $CFG->dirroot, $url);
         }
-
         $data = self::file_get_data($url);
 
-        $mime = trim(base64_encode($data['mime']), '=');
-        $url = sha1($data['contents']).'.'.$mime;
-        $filepath = $this->get_resources_folder().'/'.$url;
-        file_put_contents($filepath, $data['contents']);
+        $expires = self::get_cache_expiry($data['cachecontrol'] ?? '', $data['expires'] ?? '');
+        if ($expires > 0 && $data['contents'] !== '' && !strpos($data['mime'], "\n")) {
+            check_dir_exists(dirname($cachefile));
+            $temp = $cachefile . '.' . getmypid() . '.tmp';
+            file_put_contents($temp, $data['mime'] . "\n" . $data['contents']);
+            // The modified time holds the expiry, so no index is needed.
+            touch($temp, $expires);
+            rename($temp, $cachefile);
+        }
+        return $data;
+    }
 
-        if ($this->preview) {
-            $url = 'preview/'.$url;
+    /**
+     * Time until which a response can be cached, or 0 if it should not be.
+     *
+     * @param string $cachecontrol Cache-Control header value.
+     * @param string $expires Expires header value.
+     * @return int Unix time, 0 if the response is not immutable or long lived enough.
+     */
+    private static function get_cache_expiry($cachecontrol, $expires) {
+        if (preg_match('/\b(no-store|no-cache|private)\b/i', $cachecontrol)) {
+            return 0;
         }
 
-        return ['file' => $filepath, 'url' => $url];
+        $lifetime = 0;
+        if (preg_match('/\bmax-age=(\d+)/i', $cachecontrol, $matches)) {
+            $lifetime = (int) $matches[1];
+        } else if ($expires !== '' && ($time = strtotime($expires)) !== false) {
+            $lifetime = $time - time();
+        }
+        if (preg_match('/\bimmutable\b/i', $cachecontrol)) {
+            $lifetime = max($lifetime, self::MIN_CACHE_LIFETIME);
+        }
+        return $lifetime >= self::MIN_CACHE_LIFETIME ? time() + $lifetime : 0;
     }
 }

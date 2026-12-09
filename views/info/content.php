@@ -24,6 +24,7 @@
  *
  * @var array $viewbag
  */
+// phpcs:disable moodle.Commenting.MissingDocblock.File
 
 defined('MOODLE_INTERNAL') || die();
 ?>
@@ -39,17 +40,19 @@ defined('MOODLE_INTERNAL') || die();
         <?php echo userdate($viewbag['outage']->stoptime, get_string('datetimeformat', 'auth_outage')); ?>
     </div>
 
-    <?php if ($viewbag['admin']): ?>
+    <?php if ($viewbag['admin']) : ?>
         <?php
         $adminlinks = [];
-        foreach ([
+        foreach (
+            [
             'startofwarning' => -$viewbag['outage']->get_warning_duration(),
             '15secondsbefore' => -15,
             'start' => 0,
             'endofoutage' => $viewbag['outage']->get_duration_planned() - 1,
-        ] as $title => $delta) {
-            $adminlinks[] = html_writer::link(
-                new moodle_url(
+            ] as $title => $delta
+        ) {
+            $adminlinks[] = \html_writer::link(
+                new \moodle_url(
                     '/auth/outage/info.php',
                     [
                         'id' => $viewbag['outage']->id,
@@ -57,11 +60,11 @@ defined('MOODLE_INTERNAL') || die();
                         'auth_outage_delta' => $delta,
                     ]
                 ),
-                get_string('info'.$title, 'auth_outage')
+                get_string('info' . $title, 'auth_outage')
             );
         }
-        $adminlinks[] = html_writer::link(
-            new moodle_url(
+        $adminlinks[] = \html_writer::link(
+            new \moodle_url(
                 '/auth/outage/info.php',
                 [
                     'id' => $viewbag['outage']->id,
@@ -72,13 +75,13 @@ defined('MOODLE_INTERNAL') || die();
             ),
             get_string('infohidewarning', 'auth_outage')
         );
-        $adminlinks[] = html_writer::link(
-            new moodle_url('/auth/outage/preview.php', ['id' => $viewbag['outage']->id]),
+        $adminlinks[] = \html_writer::link(
+            new \moodle_url('/auth/outage/preview.php', ['id' => $viewbag['outage']->id]),
             get_string('infostaticpage', 'auth_outage')
         );
 
-        $admineditlink = html_writer::link(
-            new moodle_url('/auth/outage/edit.php', ['edit' => $viewbag['outage']->id]),
+        $admineditlink = \html_writer::link(
+            new \moodle_url('/auth/outage/edit.php', ['edit' => $viewbag['outage']->id]),
             get_string('outageedit', 'auth_outage')
         );
         ?>
