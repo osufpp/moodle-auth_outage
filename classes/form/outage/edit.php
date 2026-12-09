@@ -14,15 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * edit class.
- *
- * @package    auth_outage
- * @author     Daniel Thee Roperto <daniel.roperto@catalyst-au.net>
- * @copyright  2016 Catalyst IT
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace auth_outage\form\outage;
 
 use auth_outage\local\outage;
@@ -31,7 +22,7 @@ use moodleform;
 
 defined('MOODLE_INTERNAL') || die();
 
-require_once($CFG->libdir.'/formslib.php');
+require_once($CFG->libdir . '/formslib.php');
 
 /**
  * edit class.
@@ -48,11 +39,6 @@ class edit extends moodleform {
     const TITLE_MAX_CHARS = 100;
 
     /**
-     * @var int Maximum number of characters for a outage banner.
-     */
-    const BANNER_MAX_CHARS = 100;
-
-    /**
      * {@inheritDoc}
      * @see moodleform::definition()
      */
@@ -61,9 +47,6 @@ class edit extends moodleform {
 
         $mform->addElement('hidden', 'id');
         $mform->setType('id', PARAM_INT);
-
-        $mform->addElement('checkbox', 'autostart', get_string('autostart', 'auth_outage'));
-        $mform->addHelpButton('autostart', 'autostart', 'auth_outage');
 
         $mform->addElement('duration', 'warningduration', get_string('warningduration', 'auth_outage'));
         $mform->addHelpButton('warningduration', 'warningduration', 'auth_outage');
@@ -78,32 +61,33 @@ class edit extends moodleform {
             'text',
             'title',
             get_string('title', 'auth_outage'),
-            'maxlength="'.self::TITLE_MAX_CHARS.'" size="60"'
+            'maxlength="' . self::TITLE_MAX_CHARS . '" size="60"'
         );
         $mform->setType('title', PARAM_TEXT);
         $mform->addHelpButton('title', 'title', 'auth_outage');
 
-        // PRE MAINTENANCE BANNER
-        $mform->addElement(
-            'text',
-            'premaintenancebanner',
-            get_string('premaintenancebanner', 'auth_outage'),
-            'maxlength="'.self::BANNER_MAX_CHARS.'" size="60"'
-        );
-        $mform->setType('premaintenancebanner', PARAM_TEXT);
-        $mform->addHelpButton('premaintenancebanner', 'premaintenancebanner', 'auth_outage');
-
-        // ONGOING MAINTENANCE BANNER
-        $mform->addElement(
-            'text',
-            'ongoingmaintenancebanner',
-            get_string('ongoingmaintenancebanner', 'auth_outage'),
-            'maxlength="'.self::BANNER_MAX_CHARS.'" size="60"'
-        );
-        $mform->setType('ongoingmaintenancebanner', PARAM_TEXT);
-        $mform->addHelpButton('ongoingmaintenancebanner', 'ongoingmaintenancebanner', 'auth_outage');
+        $mform->addElement('editor', 'description', get_string('description', 'auth_outage'));
+        $mform->addHelpButton('description', 'description', 'auth_outage');
 
         $mform->addElement('static', 'usagehints', '', get_string('textplaceholdershint', 'auth_outage'));
+        $mform->addElement('static', 'warningreenablemaintenancemode', '');
+
+        $mform->addElement(
+            'advcheckbox',
+            'useaccesskey',
+            get_string('useaccesskey', 'auth_outage'),
+            get_string('useaccesskey:desc', 'auth_outage'),
+            0
+        );
+
+        $mform->addElement('text', 'accesskey', get_string('accesskey', 'auth_outage'));
+        $mform->setType('accesskey', PARAM_TEXT);
+        $mform->disabledIf('accesskey', 'useaccesskey');
+        $mform->addHelpButton('accesskey', 'accesskey', 'auth_outage');
+
+        $mform->addElement('text', 'metadata', get_string('metadata', 'auth_outage'));
+        $mform->setType('metadata', PARAM_TEXT);
+        $mform->addHelpButton('metadata', 'metadata', 'auth_outage');
 
         $this->add_action_buttons();
     }
@@ -141,20 +125,24 @@ class edit extends moodleform {
      * @return outage submitted data; NULL if not valid or not submitted or cancelled
      */
     public function get_data() {
-        // Fetch data
+        // Fetch data and check if description is the correct format.
         $data = parent::get_data();
         if (is_null($data)) {
             return null;
         }
+        if ($data->description['format'] != '1') {
+            debugging('Not implemented for format ' . $data->description['format'], DEBUG_DEVELOPER);
+            return null;
+        }
         $outagedata = [
             'id' => ($data->id === 0) ? null : $data->id,
-            'autostart' => (isset($data->autostart) && ($data->autostart == 1)),
             'starttime' => $data->starttime,
             'stoptime' => $data->starttime + $data->outageduration,
             'warntime' => $data->starttime - $data->warningduration,
             'title' => $data->title,
-            'premaintenancebanner' => $data->premaintenancebanner,
-            'ongoingmaintenancebanner' =>  $data->ongoingmaintenancebanner,
+            'description' => $data->description['text'],
+            'accesskey' => $data->useaccesskey ? $data->accesskey : null,
+            'metadata' => $data->metadata ?? null,
         ];
         return new outage($outagedata);
     }
@@ -165,19 +153,41 @@ class edit extends moodleform {
      * @throws coding_exception
      */
     public function set_data($outage) {
+        global $OUTPUT, $CFG;
+        $mform = $this->_form;
 
         // Cannot change method signature, check type.
         if ($outage instanceof outage) {
             $this->_form->setDefaults([
                 'id' => $outage->id,
-                'autostart' => $outage->autostart,
                 'starttime' => $outage->starttime,
                 'outageduration' => $outage->get_duration_planned(),
                 'warningduration' => $outage->get_warning_duration(),
                 'title' => $outage->title,
-                'premaintenancebanner' => $outage->premaintenancebanner,
-                'ongoingmaintenancebanner' => $outage->ongoingmaintenancebanner,
+                'description' => ['text' => $outage->description, 'format' => '1'],
+                'accesskey' => $outage->accesskey,
+                'useaccesskey' => !empty($outage->accesskey),
+                'metadata' => $outage->metadata,
             ]);
+
+            // If the default_autostart is configured in config, then force autostart to be the default value.
+            if (
+                array_key_exists('auth_outage', $CFG->forced_plugin_settings)
+                && array_key_exists('default_autostart', $CFG->forced_plugin_settings['auth_outage'])
+            ) {
+                $this->_form->setDefaults([
+                    'autostart' => $CFG->forced_plugin_settings['auth_outage']['default_autostart'],
+                ]);
+                $mform->freeze('autostart');
+            }
+
+            if (!empty($outage->id) && $outage->autostart && $outage->starttime < time() && $outage->stoptime > time()) {
+                $warning = $mform->getElement('warningreenablemaintenancemode');
+                $warning->setValue($OUTPUT->notification(
+                    get_string('warningreenablemaintenancemode', 'auth_outage'),
+                    'notifywarning'
+                ));
+            }
         } else {
             throw new coding_exception('$outage must be an outage object.', $outage);
         }

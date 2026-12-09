@@ -28,8 +28,8 @@ use auth_outage\local\cli\create;
 use auth_outage\local\outagelib;
 
 define('CLI_SCRIPT', true);
-require_once(__DIR__.'/../../../config.php');
-require_once($CFG->libdir.'/clilib.php');
+require_once(__DIR__ . '/../../../config.php');
+require_once($CFG->libdir . '/clilib.php');
 
 try {
     $cli = new create();
@@ -40,8 +40,7 @@ try {
         'start' => null,
         'duration' => (int)($config->default_duration),
         'title' => $config->default_title,
-        'premaintenancebanner' => $config->default_premaintenance_banner,
-        'ongoingmaintenancebanner' => $config->default_ongoingmaintenance_banner,
+        'description' => $config->default_description,
     ]);
     $cli->execute();
 } catch (cli_exception $e) {

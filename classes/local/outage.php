@@ -14,21 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-/**
- * outage class.
- *
- * @package    auth_outage
- * @author     Daniel Thee Roperto <daniel.roperto@catalyst-au.net>
- * @copyright  2016 Catalyst IT
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
-
 namespace auth_outage\local;
 
 use coding_exception;
 use stdClass;
-
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * outage class.
@@ -70,11 +59,6 @@ class outage {
     public $id = null;
 
     /**
-     * @var bool|null Maintenance mode auto start flag.
-     */
-    public $autostart = null;
-
-    /**
      * @var int|null Start Time timestamp.
      */
     public $starttime = null;
@@ -100,14 +84,9 @@ class outage {
     public $title = null;
 
     /**
-     * @var string|null Description of the outage (no HTML).
+     * @var string|null Description of the outage (some HTML allowed).
      */
-    public $premaintenancebanner = null;
-
-    /**
-     * @var string|null Description of the outage (no HTML).
-     */
-    public $ongoingmaintenancebanner = null;
+    public $description = null;
 
     /**
      * @var int|null Moodle User Id that created this outage.
@@ -123,6 +102,16 @@ class outage {
      * @var int|null Timestamp of when this outage was last modified.
      */
     public $lastmodified = null;
+
+    /**
+     * @var string|null access key, or null if not enabled.
+     */
+    public $accesskey = null;
+
+    /**
+     * @var string|null metadata string, or null if not enabled.
+     */
+    public $metadata = null;
 
     /**
      * outage constructor.
@@ -245,19 +234,11 @@ class outage {
     }
 
     /**
-     * Get the pre-maintenance banner with properly replaced placeholders such as {{start}} and {{stop}}.
-     * @return string premaintenancebanner.
+     * Get the description with properly replaced placeholders such as {{start}} and {{stop}}.
+     * @return string Description.
      */
-    public function get_pre_maintenance_banner() {
-        return $this->replace_placeholders($this->premaintenancebanner);
-    }
-
-    /**
-     * Get the ongoing-maintenance banner with properly replaced placeholders such as {{start}} and {{stop}}.
-     * @return string ongoingmaintenancebanner.
-     */
-    public function get_ongoing_maintenance_banner() {
-        return $this->replace_placeholders($this->ongoingmaintenancebanner);
+    public function get_description() {
+        return $this->replace_placeholders($this->description);
     }
 
     /**
@@ -294,12 +275,27 @@ class outage {
      */
     private function adjust_field_types() {
         // Adjust int fields.
-        $fs = ['createdby', 'id', 'lastmodified', 'modifiedby', 'starttime', 'stoptime', 'warntime', 'finished'];
+        $fs = [
+            'id',
+            'starttime',
+            'stoptime',
+            'warntime',
+            'finished',
+            'createdby',
+            'lastmodified',
+            'modifiedby',
+        ];
+
         foreach ($fs as $f) {
             $this->$f = ($this->$f === null) ? null : (int)$this->$f;
         }
+    }
 
-        // Adjust bool fields.
-        $this->autostart = ($this->autostart === null) ? null : (bool)$this->autostart;
+    /**
+     * Return json encoded outage.
+     * @return string Json string.
+     */
+    public function __toString() {
+        return json_encode(get_object_vars($this));
     }
 }
